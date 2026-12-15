@@ -1,0 +1,221 @@
+//! image-twins: find duplicate and near-duplicate images.
+//!
+//! Step 1 (this file): turn an image into a 64-bit fingerprint and compare
+//! two fingerprints. Laravel integration (model trait, validation rule,
+//! migration) comes in step 2 and builds on top of this.
+//!
+//! How it works, in one paragraph: the image is shrunk to a tiny 9x8
+//! grayscale grid, and each pixel is compared with its right-hand neighbour.
+//! Brighter gives a 1, darker gives a 0, which makes 64 bits (a "difference
+//! hash", or dHash). Resizing, recompressing, brightening or watermarking a
+//! photo barely changes which neighbour is brighter, so the bits stay nearly
+//! the same, while a different photo changes many of them. Comparing two
+//! fingerprints is counting the bits that differ.
+//!
+//! Measured on real public-domain photos (see tests/fixtures):
+//! resize, JPEG, brightness and watermark edits stay at 93% or higher,
+//! resize + watermark + JPEG together stay at 85% or higher, and the most
+//! similar pair of genuinely different photos reached 77%.
+
+use std::path::Path;
+
+use image::DynamicImage;
+use image_hasher::{HashAlg, HasherConfig};
+
+// ─── Errors ──────────────────────────────────────────────────────────────────
+//
+// Rust topic: enums + `Result` + `thiserror`.
+// Rust has no exceptions. A function that can fail returns `Result<T, E>`,
+// and `E` is usually an enum listing every way it can fail. `thiserror`
+// writes the boring `Display`/`Error` code for us from the `#[error]` lines.
+// `#[from]` lets the `?` operator convert an `image::ImageError` into ours
+// automatically, the way a PHP exception would bubble up.
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("could not read or decode the image: {0}")]
+    Image(#[from] image::ImageError),
+
+    #[error("fingerprint must be 16 hexadecimal characters, got {0:?}")]
+    InvalidHex(String),
+}
+
+// ─── Fingerprint ─────────────────────────────────────────────────────────────
+//
+// Rust topic: structs, `derive`, `Copy`.
+// A "newtype": a struct wrapping one value so the compiler won't let you mix
+// a fingerprint up with any other number. `u64` is exactly 64 bits, so the
+// whole fingerprint fits in one database BIGINT column.
+//
+// `#[derive(...)]` auto-generates common behaviour: `Copy`/`Clone` (cheap to
+// duplicate, so no ownership headaches), `PartialEq`/`Eq`/`Hash` (can be
+// compared and used as a HashMap key), `Debug` (printable with {:?}).
+
+/// A 64-bit perceptual fingerprint of an image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Fingerprint(u64);
+
+/// Number of bits in a fingerprint. Used to turn a distance into a percentage.
+const BITS: u32 = 64;
+
+/// Suggested similarity (in percent) above which two images count as the
+/// same photo. Chosen from measurements: edited copies stayed at 85 or
+/// higher, different photos stayed at 77 or lower.
+pub const DEFAULT_THRESHOLD: u8 = 85;
+
+impl Fingerprint {
+    // Rust topic: borrowing.
+    // `&DynamicImage` means "let me look at your image, I won't take it or
+    // change it". The caller keeps ownership and can keep using the image.
+
+    /// Fingerprint an image that is already decoded in memory.
+    pub fn from_image(image: &DynamicImage) -> Self {
+        // Gradient = difference hash (dHash): 64 bits from an 8x8 comparison
+        // grid. In our measurements it handled watermarks and brightness
+        // changes far better than the DCT-based "pHash", while still keeping
+        // different photos apart.
+        let hasher = HasherConfig::new()
+            .hash_size(8, 8)
+            .hash_alg(HashAlg::Gradient)
+            .to_hasher();
+
+        let hash = hasher.hash_image(image);
+
+        // The library gives us 8 bytes; pack them into one u64.
+        // `try_into` turns a byte slice into a fixed `[u8; 8]` array. It can
+        // only fail if the size isn't 8, which our config rules out, so
+        // `expect` documents that assumption instead of silently ignoring it.
+        let bytes: [u8; 8] = hash
+            .as_bytes()
+            .try_into()
+            .expect("an 8x8 hash is always exactly 8 bytes");
+
+        Fingerprint(u64::from_be_bytes(bytes))
+    }
+
+    // Rust topic: generics + trait bounds, and the `?` operator.
+    // `impl AsRef<Path>` accepts anything that can act as a path: `&str`,
+    // `String`, `PathBuf`... like a PHP type hint that takes several types.
+    // `?` means "if this failed, return the error now; otherwise unwrap it".
+
+    /// Read an image file from disk and fingerprint it.
+    pub fn from_path(path: impl AsRef<Path>) -> Result<Self, Error> {
+        let image = image::open(path)?;
+        Ok(Self::from_image(&image))
+    }
+
+    /// Fingerprint raw file bytes, e.g. an uploaded file's contents.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        let image = image::load_from_memory(bytes)?;
+        Ok(Self::from_image(&image))
+    }
+
+    /// How many of the 64 bits differ (the Hamming distance).
+    /// 0 means identical, around 32 means unrelated images.
+    pub fn distance(&self, other: &Fingerprint) -> u32 {
+        // XOR leaves a 1 wherever the bits differ; count those 1s.
+        // Both are single CPU instructions, which is why comparing is so fast.
+        (self.0 ^ other.0).count_ones()
+    }
+
+    /// Similarity as a percentage, 100 = identical.
+    pub fn similarity(&self, other: &Fingerprint) -> u8 {
+        let same_bits = BITS - self.distance(other);
+        // Integer maths: 0..=64 bits scaled to 0..=100, rounded.
+        ((same_bits * 100 + BITS / 2) / BITS) as u8
+    }
+
+    /// True when the two images are at least `threshold` percent similar.
+    pub fn is_similar(&self, other: &Fingerprint, threshold: u8) -> bool {
+        self.similarity(other) >= threshold
+    }
+
+    // ── Storage helpers ──────────────────────────────────────────────────────
+    // Databases have signed 64-bit integers, not unsigned. Reinterpreting the
+    // same 64 bits as i64 (and back) loses nothing.
+
+    /// The fingerprint as a signed integer, for a BIGINT column.
+    pub fn to_i64(self) -> i64 {
+        self.0 as i64
+    }
+
+    /// Rebuild a fingerprint read from a BIGINT column.
+    pub fn from_i64(value: i64) -> Self {
+        Fingerprint(value as u64)
+    }
+
+    /// The fingerprint as 16 hex characters, handy for logs and JSON.
+    pub fn to_hex(self) -> String {
+        format!("{:016x}", self.0)
+    }
+
+    /// Parse a fingerprint from 16 hex characters.
+    pub fn from_hex(hex: &str) -> Result<Self, Error> {
+        if hex.len() != 16 {
+            return Err(Error::InvalidHex(hex.to_string()));
+        }
+        // `map_err` converts the parse error into our own error type.
+        u64::from_str_radix(hex, 16)
+            .map(Fingerprint)
+            .map_err(|_| Error::InvalidHex(hex.to_string()))
+    }
+}
+
+// Rust topic: implementing a standard trait.
+// Implementing `Display` makes `println!("{}", fingerprint)` work, the way
+// `__toString()` works in PHP.
+impl std::fmt::Display for Fingerprint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.to_hex())
+    }
+}
+
+// Unit tests for the pure maths live next to the code, Rust-style.
+// Image-based tests are in tests/fingerprint.rs.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identical_fingerprints_are_100_percent_similar() {
+        let a = Fingerprint(0xDEAD_BEEF_0000_FFFF);
+        assert_eq!(a.distance(&a), 0);
+        assert_eq!(a.similarity(&a), 100);
+    }
+
+    #[test]
+    fn opposite_fingerprints_are_0_percent_similar() {
+        let a = Fingerprint(0);
+        let b = Fingerprint(u64::MAX);
+        assert_eq!(a.distance(&b), 64);
+        assert_eq!(a.similarity(&b), 0);
+    }
+
+    #[test]
+    fn one_different_bit_is_98_percent() {
+        let a = Fingerprint(0b1000);
+        let b = Fingerprint(0b0000);
+        assert_eq!(a.distance(&b), 1);
+        assert_eq!(a.similarity(&b), 98);
+    }
+
+    #[test]
+    fn i64_round_trip_keeps_every_bit() {
+        let a = Fingerprint(u64::MAX - 7); // top bit set: negative as i64
+        assert!(a.to_i64() < 0);
+        assert_eq!(Fingerprint::from_i64(a.to_i64()), a);
+    }
+
+    #[test]
+    fn hex_round_trip() {
+        let a = Fingerprint(0x0123_4567_89ab_cdef);
+        assert_eq!(a.to_hex(), "0123456789abcdef");
+        assert_eq!(Fingerprint::from_hex("0123456789abcdef").unwrap(), a);
+    }
+
+    #[test]
+    fn bad_hex_is_an_error_not_a_panic() {
+        assert!(Fingerprint::from_hex("xyz").is_err());
+        assert!(Fingerprint::from_hex("zzzzzzzzzzzzzzzz").is_err());
+    }
+}

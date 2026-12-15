@@ -1,0 +1,12 @@
+[package]
+name = "image-twins"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+image = "0.25.10"
+image_hasher = "4"
+thiserror = "2"
+
+[dev-dependencies]
+image = { version = "0.25.10", features = ["jpeg", "png"] }
