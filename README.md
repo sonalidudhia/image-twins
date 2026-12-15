@@ -3,9 +3,8 @@
 Find duplicate and near-duplicate images, even after they have been resized,
 recompressed, brightened or watermarked.
 
-> Work in progress. This is step 1: the fingerprint core in plain Rust.
-> Laravel Rust integration (model trait, `not_duplicate` validation rule,
-> migration, index command) comes next.
+> Work in progress. Step 1 (fingerprint core) and a first version of step 2
+> (Laravel Rust integration, behind the `laravel` feature) are done.
 
 ## Try it
 
@@ -29,6 +28,41 @@ if upload.is_similar(&original, DEFAULT_THRESHOLD) {
 // Store it in a BIGINT column and read it back:
 let stored: i64 = upload.to_i64();
 let restored = Fingerprint::from_i64(stored);
+```
+
+## In a Laravel Rust app
+
+```toml
+image-twins = { git = "https://github.com/sonalidudhia/image-twins", features = ["laravel"] }
+```
+
+```rust
+// src/app.rs
+.with_providers(|providers| {
+    providers.add(image_twins::integration::ImageTwinsServiceProvider);
+})
+
+// your model
+impl Fingerprintable for Post {
+    const MORPH_TYPE: &'static str = "posts"; // the table name
+    fn fingerprint_key(&self) -> u64 { self.id }
+}
+
+// a form: reject re-uploads of existing photos
+#[validate(required, image, NotDuplicate::of::<Post>())]
+photo: UploadedFile,
+
+// after saving, remember the fingerprint
+ImageFingerprint::store_for(&post, Fingerprint::from_bytes(&bytes)?).await?;
+
+// look-alikes, most similar first
+let matches = ImageFingerprint::similar_to::<Post>(fingerprint, 85).await?;
+```
+
+Then `laravel migrate`, and fingerprint images uploaded before:
+
+```bash
+laravel image-twins:index posts image_path --root storage/app/public
 ```
 
 ## How it works

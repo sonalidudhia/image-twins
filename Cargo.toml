@@ -2,11 +2,21 @@
 name = "image-twins"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.99"
+
+[features]
+# Off by default: the fingerprint core is plain Rust. Turn this on in a
+# Laravel Rust app to get the service provider, model, rule and command.
+laravel = ["dep:laravel-rust"]
 
 [dependencies]
 image = "0.25.10"
 image_hasher = "4"
 thiserror = "2"
+laravel-rust = { version = "0.3", default-features = false, features = ["database"], optional = true }
 
 [dev-dependencies]
 image = { version = "0.25.10", features = ["jpeg", "png"] }
+# laravel-rust's `database` feature needs at least one driver to compile, and
+# the app normally picks it. For this crate's own tests we pick SQLite.
+laravel-rust = { version = "0.3", default-features = false, features = ["database-sqlite"] }

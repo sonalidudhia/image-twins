@@ -170,6 +170,62 @@ impl std::fmt::Display for Fingerprint {
     }
 }
 
+// ─── Searching a list ────────────────────────────────────────────────────────
+//
+// Rust topic: generics.
+// `K` is a placeholder type chosen by the caller, like a PHP template type in
+// PHPStan's `@template K`. Here it is whatever identifies an image: a database
+// id (`u64`), a file name (`&str`)... The `Copy` bound says K must be cheap to
+// duplicate, so we can hand it back without worrying about ownership.
+// `impl IntoIterator<Item = ...>` accepts a Vec, an array, or a lazy iterator.
+
+/// One image that looks like the one searched for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Match<K> {
+    /// The caller's identifier for the image, such as a database id.
+    pub key: K,
+    /// How similar it is, in percent.
+    pub similarity: u8,
+}
+
+/// Every candidate at least `threshold` percent similar to `target`, most
+/// similar first.
+///
+/// This checks every candidate one by one (a "linear scan"). Comparing two
+/// fingerprints takes a few nanoseconds, so this is fine for tens of thousands
+/// of images; step 3 adds a BK-tree for millions.
+pub fn find_similar<K: Copy>(
+    target: Fingerprint,
+    candidates: impl IntoIterator<Item = (K, Fingerprint)>,
+    threshold: u8,
+) -> Vec<Match<K>> {
+    let mut matches: Vec<Match<K>> = candidates
+        .into_iter()
+        .map(|(key, fingerprint)| Match {
+            key,
+            similarity: target.similarity(&fingerprint),
+        })
+        .filter(|m| m.similarity >= threshold)
+        .collect();
+
+    // `sort_by_key` sorts by whatever the closure returns, like Laravel's
+    // `sortBy('similarity')`. Wrapping it in `Reverse` flips the order, so the
+    // highest similarity comes first. The sort is stable: equal similarities
+    // keep the caller's original order.
+    matches.sort_by_key(|m| std::cmp::Reverse(m.similarity));
+    matches
+}
+
+// ─── Laravel Rust integration ────────────────────────────────────────────────
+//
+// Rust topic: conditional compilation.
+// `#[cfg(feature = "laravel")]` means this module only exists when the app
+// turns on the `laravel` feature in its Cargo.toml. Apps that just want the
+// fingerprint maths don't download or compile the framework at all.
+
+#[cfg(feature = "laravel")]
+pub mod integration;
+
 // Unit tests for the pure maths live next to the code, Rust-style.
 // Image-based tests are in tests/fingerprint.rs.
 #[cfg(test)]
@@ -217,5 +273,36 @@ mod tests {
     fn bad_hex_is_an_error_not_a_panic() {
         assert!(Fingerprint::from_hex("xyz").is_err());
         assert!(Fingerprint::from_hex("zzzzzzzzzzzzzzzz").is_err());
+    }
+
+    #[test]
+    fn find_similar_keeps_matches_above_the_threshold_best_first() {
+        let target = Fingerprint(0);
+        let candidates = [
+            (1_u64, Fingerprint(0b1111)), // 4 bits off: 94%
+            (2, Fingerprint(u64::MAX)),   // every bit off: 0%
+            (3, Fingerprint(0)),          // identical: 100%
+            (4, Fingerprint(0x3ff)),      // 10 bits off: 84%
+        ];
+        let found = find_similar(target, candidates, 85);
+        assert_eq!(
+            found,
+            vec![
+                Match {
+                    key: 3,
+                    similarity: 100
+                },
+                Match {
+                    key: 1,
+                    similarity: 94
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn find_similar_on_nothing_finds_nothing() {
+        let none: Vec<(u64, Fingerprint)> = Vec::new();
+        assert!(find_similar(Fingerprint(0), none, 85).is_empty());
     }
 }
