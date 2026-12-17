@@ -1,4 +1,4 @@
-use laravel::validation::{Field, InputValue, RuleError, ValidationRule};
+use laravel::validation::{Field, RuleError, ValidationRule};
 
 use super::model::{Fingerprintable, ImageFingerprint};
 use crate::{DEFAULT_THRESHOLD, Fingerprint};
@@ -51,10 +51,12 @@ impl NotDuplicate {
 // (safe to move between threads), which a multi-threaded server needs.
 impl ValidationRule for NotDuplicate {
     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
-        // Rust topic: `let ... else`.
-        // "If the value is a file, call it `file`; otherwise leave early."
-        // Not a file (or missing): not our job; `required`/`image` handle it.
-        let Some(InputValue::File(file)) = field.value else {
+        // Rust topic: `let ... else` and `Option::and_then`.
+        // `field.value` is `Option<&InputValue>` (the field may be missing);
+        // `and_then` runs `as_file` only when there is a value, giving
+        // `Option<&UploadedFile>`. "If it's a file, call it `file`; otherwise
+        // leave early": missing or not a file is for `required`/`image` to say.
+        let Some(file) = field.value.and_then(|value| value.as_file()) else {
             return Ok(());
         };
 

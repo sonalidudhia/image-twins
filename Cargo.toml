@@ -13,10 +13,10 @@ laravel = ["dep:laravel-rust"]
 image = "0.25.10"
 image_hasher = "4"
 thiserror = "2"
-laravel-rust = { version = "0.3", default-features = false, features = ["database"], optional = true }
+laravel-rust = { version = "0.4", default-features = false, features = ["database"], optional = true }
 
 [dev-dependencies]
 image = { version = "0.25.10", features = ["jpeg", "png"] }
 # laravel-rust's `database` feature needs at least one driver to compile, and
 # the app normally picks it. For this crate's own tests we pick SQLite.
-laravel-rust = { version = "0.3", default-features = false, features = ["database-sqlite"] }
+laravel-rust = { version = "0.4", default-features = false, features = ["database-sqlite"] }
