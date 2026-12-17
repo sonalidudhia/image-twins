@@ -86,9 +86,53 @@ Tested on eight public-domain photos (see `tests/fixtures`):
 
 The default threshold is **85%**.
 
+### Mirrored and rotated copies
+
+Searching with `Orientations` fingerprints the uploaded image in all 8
+orientations (4 rotations, each mirrored or not); stored fingerprints don't
+change. The `NotDuplicate` rule does this automatically.
+
+| Edit | Lowest similarity |
+|---|---|
+| Any of the 8 orientations | 100% |
+| Mirrored + resized + watermarked + re-saved as JPEG | 88% |
+| Rotated or flipped vertically + resized + watermarked + JPEG | 80% (brick wall) |
+| Most similar pair of *different* photos, best of 8 orientations | 69% |
+
+It costs 8 hashes instead of 1: about 11 ms instead of 1 ms for a 640 px photo.
+
+```rust
+use image_twins::{Orientations, find_similar_any_orientation};
+
+let upload = Orientations::from_bytes(&uploaded_file_bytes)?;
+for m in find_similar_any_orientation(&upload, stored_fingerprints, 85) {
+    println!("#{} {}% ({})", m.key, m.similarity, m.orientation.describe());
+}
+```
+
+### Fast lookup: BK-tree vs checking everything
+
+`BkTree` indexes fingerprints so a search can skip branches that can't
+match. Measured with `cargo run --release --example bktree_bench` on random
+fingerprints (Apple Silicon):
+
+| Images | Threshold | Check everything | BK-tree |
+|---|---|---|---|
+| 1,000,000 | 95% | 0.70 ms | 0.55 ms |
+| 1,000,000 | 85% | 0.70 ms | 26 ms |
+
+At the default 85% a match may differ in 9 of 64 bits, which is too wide for
+the tree to skip much: it still visits about half the nodes, and jumping
+around memory costs more than the plain scan's tight loop. Checking a million
+fingerprints one by one takes under a millisecond, so `find_similar` stays
+the default and the Laravel integration uses it.
+
 ## Known limits
 
-- **Mirrored or rotated copies are not detected yet.** Planned for step 3.
+- **Turned and heavily edited textures:** a rotated or vertically flipped
+  copy that is also resized, watermarked and re-saved stays at 86%+ on
+  ordinary photos, but repeating textures can drop below the threshold (brick
+  wall: 80%). Mirrored left to right stays at 88%+.
 - **Crops:** trimming about 1% off the edges still matches. Larger crops
   usually still match on ordinary photos, but on repeating textures (a brick
   wall, for example) a 2% crop can fall below the threshold.

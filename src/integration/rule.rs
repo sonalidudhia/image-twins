@@ -1,7 +1,7 @@
 use laravel::validation::{Field, RuleError, ValidationRule};
 
 use super::model::{Fingerprintable, ImageFingerprint};
-use crate::{DEFAULT_THRESHOLD, Fingerprint};
+use crate::{DEFAULT_THRESHOLD, Orientation, Orientations, find_similar_any_orientation};
 
 /// Validation rule: the uploaded image must not look like one already stored
 /// for the same model type.
@@ -64,17 +64,26 @@ impl ValidationRule for NotDuplicate {
         // (a 500), since it's a server problem, not the user's fault.
         let bytes = file.bytes().await?;
 
-        let Ok(fingerprint) = Fingerprint::from_bytes(&bytes) else {
+        // Fingerprint the upload in all 8 orientations, so a mirrored or
+        // rotated re-upload is caught too (about 10 ms for a 640 px photo).
+        let Ok(orientations) = Orientations::from_bytes(&bytes) else {
             return Err(field.reject("The :attribute must be an image."));
         };
 
-        let matches =
-            ImageFingerprint::similar_to_type(self.morph_type, fingerprint, self.threshold).await?;
+        let candidates = ImageFingerprint::fingerprints_of(self.morph_type).await?;
+        let matches = find_similar_any_orientation(&orientations, candidates, self.threshold);
 
         // `first()` returns `Option<&Match>`: the best match, if any.
         if let Some(best) = matches.first() {
+            // Rust topic: `if` is an expression, so it can produce a value,
+            // like PHP's ternary but with full blocks.
+            let how = if best.orientation == Orientation::Original {
+                String::new()
+            } else {
+                format!(", {}", best.orientation.describe())
+            };
             return Err(field.reject(format!(
-                "The :attribute looks {}% similar to an existing image (#{}).",
+                "The :attribute looks {}% similar to an existing image (#{}{how}).",
                 best.similarity, best.key
             )));
         }

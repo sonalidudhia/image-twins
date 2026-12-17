@@ -120,9 +120,7 @@ impl Fingerprint {
 
     /// Similarity as a percentage, 100 = identical.
     pub fn similarity(&self, other: &Fingerprint) -> u8 {
-        let same_bits = BITS - self.distance(other);
-        // Integer maths: 0..=64 bits scaled to 0..=100, rounded.
-        ((same_bits * 100 + BITS / 2) / BITS) as u8
+        similarity_from_distance(self.distance(other))
     }
 
     /// True when the two images are at least `threshold` percent similar.
@@ -170,6 +168,27 @@ impl std::fmt::Display for Fingerprint {
     }
 }
 
+/// Percent similarity for a number of differing bits.
+fn similarity_from_distance(distance: u32) -> u8 {
+    let same_bits = BITS - distance;
+    // Integer maths: 0..=64 bits scaled to 0..=100, rounded.
+    ((same_bits * 100 + BITS / 2) / BITS) as u8
+}
+
+/// The most bits two fingerprints may differ by and still be at least
+/// `threshold` percent similar. `None` when no distance qualifies (above 100%).
+///
+/// Rust topic: `Option`. Rust has no `null`; a value that may be missing is
+/// `Option<T>`: either `Some(value)` or `None`, and the compiler makes the
+/// caller handle both.
+pub(crate) fn similarity_to_max_distance(threshold: u8) -> Option<u32> {
+    // Similarity only drops as distance grows, so the first qualifying
+    // distance counting down from 64 is the largest one.
+    (0..=BITS)
+        .rev()
+        .find(|&distance| similarity_from_distance(distance) >= threshold)
+}
+
 // ─── Searching a list ────────────────────────────────────────────────────────
 //
 // Rust topic: generics.
@@ -186,6 +205,9 @@ pub struct Match<K> {
     pub key: K,
     /// How similar it is, in percent.
     pub similarity: u8,
+    /// How the searched image is turned or flipped compared to this one.
+    /// Always `Original` unless the search tried every orientation.
+    pub orientation: Orientation,
 }
 
 /// Every candidate at least `threshold` percent similar to `target`, most
@@ -204,6 +226,7 @@ pub fn find_similar<K: Copy>(
         .map(|(key, fingerprint)| Match {
             key,
             similarity: target.similarity(&fingerprint),
+            orientation: Orientation::Original,
         })
         .filter(|m| m.similarity >= threshold)
         .collect();
@@ -212,6 +235,32 @@ pub fn find_similar<K: Copy>(
     // `sortBy('similarity')`. Wrapping it in `Reverse` flips the order, so the
     // highest similarity comes first. The sort is stable: equal similarities
     // keep the caller's original order.
+    matches.sort_by_key(|m| std::cmp::Reverse(m.similarity));
+    matches
+}
+
+/// Like [`find_similar`], but also finds mirrored and rotated copies: every
+/// candidate is compared with all 8 orientations of the target, and the best
+/// one counts.
+pub fn find_similar_any_orientation<K: Copy>(
+    target: &Orientations,
+    candidates: impl IntoIterator<Item = (K, Fingerprint)>,
+    threshold: u8,
+) -> Vec<Match<K>> {
+    let mut matches: Vec<Match<K>> = candidates
+        .into_iter()
+        .map(|(key, fingerprint)| {
+            // Rust topic: destructuring. A function returning a tuple can be
+            // unpacked straight into names, like PHP's `[$a, $b] = f()`.
+            let (similarity, orientation) = target.best_similarity(&fingerprint);
+            Match {
+                key,
+                similarity,
+                orientation,
+            }
+        })
+        .filter(|m| m.similarity >= threshold)
+        .collect();
     matches.sort_by_key(|m| std::cmp::Reverse(m.similarity));
     matches
 }
@@ -225,6 +274,14 @@ pub fn find_similar<K: Copy>(
 
 #[cfg(feature = "laravel")]
 pub mod integration;
+
+// ─── Fast lookup and orientations (step 3) ───────────────────────────────────
+
+mod bktree;
+mod orientation;
+
+pub use bktree::BkTree;
+pub use orientation::{Orientation, Orientations};
 
 // Unit tests for the pure maths live next to the code, Rust-style.
 // Image-based tests are in tests/fingerprint.rs.
@@ -290,14 +347,32 @@ mod tests {
             vec![
                 Match {
                     key: 3,
-                    similarity: 100
+                    similarity: 100,
+                    orientation: Orientation::Original,
                 },
                 Match {
                     key: 1,
-                    similarity: 94
+                    similarity: 94,
+                    orientation: Orientation::Original,
                 },
             ]
         );
+    }
+
+    #[test]
+    fn threshold_to_max_distance_matches_similarity() {
+        // 85% allows 9 differing bits: 55/64 rounds to 86%, 54/64 to 84%.
+        assert_eq!(similarity_to_max_distance(85), Some(9));
+        assert_eq!(similarity_to_max_distance(100), Some(0));
+        assert_eq!(similarity_to_max_distance(0), Some(64));
+        assert_eq!(similarity_to_max_distance(101), None);
+        for threshold in 0..=100 {
+            let max = similarity_to_max_distance(threshold).unwrap();
+            assert!(similarity_from_distance(max) >= threshold);
+            if max < BITS {
+                assert!(similarity_from_distance(max + 1) < threshold);
+            }
+        }
     }
 
     #[test]

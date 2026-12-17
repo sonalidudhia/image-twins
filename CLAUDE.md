@@ -18,8 +18,19 @@ in the code.
   trait (MORPH_TYPE = table name), `NotDuplicate::of::<M>()` rule,
   `image-twins:index <table> <column> --root` command. Core has `find_similar`.
 - Similarity search is a linear scan in Rust (portable; SQL popcount differs
-  per database). BK-tree replaces it in step 3.
-- laravel-rust's `database` feature doesn't compile without a driver, so
+  per database). Step 3 measured that a BK-tree is slower than the scan at
+  the default 85% (radius 9 bits visits ~50% of nodes; 26 ms vs 0.7 ms per
+  query on 1M fingerprints) and only 1.3-1.6x faster at 95%. `BkTree` exists
+  in core (tested against the scan), but nothing uses it by default.
+- Step 3: `Orientation` (8 rotations/mirrors), `Orientations::of/from_bytes`
+  (8 fingerprints of the searched image; stored side unchanged),
+  `find_similar_any_orientation`; `Match` has an `orientation` field.
+  `NotDuplicate` checks all 8 and names the orientation in its message.
+  Measured: any orientation 100%; mirrored + resize/watermark/JPEG 88%+;
+  turned + edits drops to 80% on the brick wall (known-limitation test);
+  different photos best-of-8 max 69%.
+- On laravel-rust 0.4 (0.4 made `InputValue` opaque: use `as_file()`).
+- laravel-rust's `database` feature (still in 0.4) doesn't compile without a driver, so
   dev-dependencies enable `database-sqlite` for this crate's own tests.
 - End-to-end tests (upload, duplicate rejection, index command) were run in a
   throwaway Laravel Rust app, not in this repo yet; the demo/ app (step 4)

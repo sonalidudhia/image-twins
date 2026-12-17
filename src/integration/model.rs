@@ -1,7 +1,7 @@
 use laravel::model::{create, model};
 use laravel::time::Timestamp;
 
-use crate::{Fingerprint, Match, find_similar};
+use crate::{Fingerprint, Match, Orientations, find_similar, find_similar_any_orientation};
 
 // ─── The trait your models implement ─────────────────────────────────────────
 //
@@ -102,20 +102,42 @@ impl ImageFingerprint {
         Self::similar_to_type(M::MORPH_TYPE, fingerprint, threshold).await
     }
 
+    /// Like [`similar_to`](Self::similar_to), but also finds mirrored and
+    /// rotated copies. Build the `Orientations` from the image being checked.
+    pub async fn similar_to_any_orientation<M: Fingerprintable>(
+        orientations: &Orientations,
+        threshold: u8,
+    ) -> laravel::Result<Vec<Match<u64>>> {
+        let candidates = Self::fingerprints_of(M::MORPH_TYPE).await?;
+        Ok(find_similar_any_orientation(
+            orientations,
+            candidates,
+            threshold,
+        ))
+    }
+
     pub(crate) async fn similar_to_type(
         morph_type: &str,
         fingerprint: Fingerprint,
         threshold: u8,
     ) -> laravel::Result<Vec<Match<u64>>> {
+        let candidates = Self::fingerprints_of(morph_type).await?;
+        Ok(find_similar(fingerprint, candidates, threshold))
+    }
+
+    /// Every stored `(model id, fingerprint)` of one type.
+    pub(crate) async fn fingerprints_of(
+        morph_type: &str,
+    ) -> laravel::Result<Vec<(u64, Fingerprint)>> {
         let rows = ImageFingerprint::query()
             .filter(ImageFingerprint::fingerprintable_type.eq(morph_type))
             .get()
             .await?;
 
-        // Turn each row into the `(key, fingerprint)` pair `find_similar` wants.
-        let candidates = rows
+        // Turn each row into the `(key, fingerprint)` pair the search wants.
+        Ok(rows
             .iter()
-            .map(|row| (row.fingerprintable_id, row.to_fingerprint()));
-        Ok(find_similar(fingerprint, candidates, threshold))
+            .map(|row| (row.fingerprintable_id, row.to_fingerprint()))
+            .collect())
     }
 }

@@ -6,7 +6,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use image::{DynamicImage, ImageFormat, Rgb, imageops};
-use image_twins::{DEFAULT_THRESHOLD, Fingerprint};
+use image_twins::{DEFAULT_THRESHOLD, Fingerprint, Orientation, Orientations};
 
 const PHOTOS: [&str; 8] = [
     "astronaut",
@@ -201,4 +201,83 @@ fn garbage_bytes_return_an_error() {
 #[test]
 fn missing_file_returns_an_error() {
     assert!(Fingerprint::from_path("does/not/exist.jpg").is_err());
+}
+
+// ─── Turned and flipped copies (step 3) ──────────────────────────────────────
+//
+// `Orientations::of` fingerprints the uploaded image in all 8 orientations;
+// the stored side stays one plain fingerprint per image.
+
+#[test]
+fn turned_or_mirrored_copies_are_found_and_named() {
+    for name in PHOTOS {
+        let original = photo(name);
+        let stored = fp(&original);
+        for turn in Orientation::ALL {
+            let (s, found) = Orientations::of(&turn.apply(&original)).best_similarity(&stored);
+            assert!(s >= DEFAULT_THRESHOLD, "{name} {turn:?}: only {s}% similar");
+            assert_eq!(found, turn, "{name}: {turn:?} reported as {found:?}");
+        }
+    }
+}
+
+#[test]
+fn a_mirrored_reupload_with_edits_is_found() {
+    // The common real case: flipped to dodge duplicate checks, then shrunk,
+    // watermarked and re-saved. Measured lowest: 88% (brick).
+    let (s, name) = PHOTOS
+        .iter()
+        .map(|&name| {
+            let original = photo(name);
+            let copy = jpeg(&watermarked(&resized(&original.fliph(), 0.5)), 60);
+            (
+                Orientations::of(&copy).best_similarity(&fp(&original)).0,
+                name,
+            )
+        })
+        .min()
+        .unwrap();
+    assert!(s >= DEFAULT_THRESHOLD, "{name}: only {s}% similar");
+}
+
+#[test]
+fn different_photos_stay_below_the_threshold_in_any_orientation() {
+    // Trying 8 orientations gives 8 chances of a false match. Measured
+    // highest: 69% (clock vs rocket), against 66% for plain fingerprints.
+    for name_a in PHOTOS {
+        let turned = Orientations::of(&photo(name_a));
+        for name_b in PHOTOS.iter().filter(|&&b| b != name_a) {
+            let (s, turn) = turned.best_similarity(&fp(&photo(name_b)));
+            assert!(
+                s < DEFAULT_THRESHOLD,
+                "{name_a} and {name_b} look {s}% similar ({turn:?})"
+            );
+        }
+    }
+}
+
+#[test]
+fn turned_and_heavily_edited_textures_can_slip_below_the_threshold() {
+    // Known limitation, measured: turned + resized + watermarked + JPEG copies
+    // stay at 86%+ on ordinary photos, but the brick wall drops to 80%
+    // (rotated 270° and mirrored) and the Hubble field to 83%. Recorded so the
+    // README stays honest.
+    let worst = |name: &str| {
+        let original = photo(name);
+        let stored = fp(&original);
+        Orientation::ALL
+            .iter()
+            .map(|turn| {
+                let copy = jpeg(&watermarked(&resized(&turn.apply(&original), 0.5)), 60);
+                Orientations::of(&copy).best_similarity(&stored).0
+            })
+            .min()
+            .unwrap()
+    };
+    assert!(worst("coffee") >= DEFAULT_THRESHOLD);
+    let brick = worst("brick");
+    assert!(
+        brick < DEFAULT_THRESHOLD,
+        "turned + edited bricks now always match ({brick}%): update the README"
+    );
 }
