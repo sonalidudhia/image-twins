@@ -3,6 +3,8 @@ name = "image-twins"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
+# The demo app is its own Cargo package; keep it out of the published crate.
+exclude = ["demo"]
 
 [features]
 # Off by default: the fingerprint core is plain Rust. Turn this on in a

@@ -3,8 +3,8 @@
 Find duplicate and near-duplicate images, even after they have been resized,
 recompressed, brightened or watermarked.
 
-> Work in progress. Step 1 (fingerprint core) and a first version of step 2
-> (Laravel Rust integration, behind the `laravel` feature) are done.
+> Work in progress. Done: fingerprint core, Laravel Rust integration (behind
+> the `laravel` feature), mirrored/rotated detection, and a demo app.
 
 ## Try it
 
@@ -64,6 +64,12 @@ Then `laravel migrate`, and fingerprint images uploaded before:
 ```bash
 laravel image-twins:index posts image_path --root storage/app/public
 ```
+
+## Demo app
+
+`demo/` is a Laravel Rust app with an upload page: upload a photo, then a
+resized, watermarked, mirrored or rotated copy, and the copy is rejected and
+shown next to the photo it matched. See [demo/README.md](demo/README.md).
 
 ## How it works
 

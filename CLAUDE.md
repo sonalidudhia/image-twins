@@ -32,11 +32,14 @@ in the code.
 - On laravel-rust 0.4 (0.4 made `InputValue` opaque: use `as_file()`).
 - laravel-rust's `database` feature (still in 0.4) doesn't compile without a driver, so
   dev-dependencies enable `database-sqlite` for this crate's own tests.
-- End-to-end tests (upload, duplicate rejection, index command) were run in a
-  throwaway Laravel Rust app, not in this repo yet; the demo/ app (step 4)
-  should carry them.
+- Step 4 done: `demo/` is a Laravel Rust 0.4 app (Inertia + React, SQLite)
+  using the crate via `path = ".."`. Upload page `/` (Photos/Index), POST
+  `/photos` with `NotDuplicate`, side-by-side view of the match. Its
+  `tests/photos.rs` holds the end-to-end tests. `demo/` is excluded from the
+  published crate. `demo/AGENTS.md` has the app's own conventions.
 - Checks: `cargo test`, `cargo clippy --all-targets`, and the same two with
-  `--features laravel`.
+  `--features laravel`; in `demo/`: `cargo test`, `cargo clippy --all-targets`,
+  `cargo fmt`, `npm run check`, `npm run types:check`.
 
 ## Roadmap
 2. Laravel Rust integration: service provider, migration (fingerprint BIGINT
