@@ -147,9 +147,9 @@ fn different_photos_stay_below_the_threshold() {
 // ─── Known limitations, documented as tests ──────────────────────────────────
 
 #[test]
-fn a_mirrored_copy_is_not_detected_yet() {
-    // A plain dHash does not see a flipped copy as the same photo.
-    // Step 3 fixes this by also checking the mirrored fingerprint.
+fn a_single_fingerprint_does_not_see_a_mirrored_copy() {
+    // A plain dHash does not see a flipped copy as the same photo, which is
+    // why searches use `Orientations` (see `turned_or_mirrored_copies_are_found_and_named`).
     let img = photo("astronaut");
     let s = fp(&img).similarity(&fp(&img.fliph()));
     assert!(
