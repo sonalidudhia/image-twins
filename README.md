@@ -73,16 +73,20 @@ Two fingerprints are compared by counting how many of the 64 bits differ.
 
 ## What it catches, measured
 
-Tested on eight public-domain photos (see `tests/fixtures`):
+Tested on eight public-domain photos (see `tests/fixtures`), with the
+dependency versions in `Cargo.lock`:
 
 | Edit | Lowest similarity |
 |---|---|
-| Resized to 25% | 97% |
-| JPEG quality 40 | 96% |
-| Brightness +25 | 94% |
-| Watermark box | 93% |
-| Resized + watermarked + re-saved as JPEG | 85% |
-| Most similar pair of *different* photos | 77% |
+| Resized to 25% | 100% |
+| JPEG quality 40 | 91% (brick wall) |
+| Brightness +25 | 100% |
+| Watermark box | 92% (brick wall) |
+| Resized + watermarked + re-saved as JPEG | 89% (brick wall) |
+| Most similar pair of *different* photos | 66% |
+
+Different JPEG decoder versions can shift a fingerprint by a bit or so, so
+these numbers can move by a point or two after `cargo update`.
 
 The default threshold is **85%**.
 

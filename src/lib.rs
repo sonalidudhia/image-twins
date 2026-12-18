@@ -12,10 +12,10 @@
 //! the same, while a different photo changes many of them. Comparing two
 //! fingerprints is counting the bits that differ.
 //!
-//! Measured on real public-domain photos (see tests/fixtures):
-//! resize, JPEG, brightness and watermark edits stay at 93% or higher,
-//! resize + watermark + JPEG together stay at 85% or higher, and the most
-//! similar pair of genuinely different photos reached 77%.
+//! Measured on real public-domain photos (see tests/fixtures, README table):
+//! resize, JPEG, brightness and watermark edits stay at 91% or higher,
+//! resize + watermark + JPEG together stay at 89% or higher, and the most
+//! similar pair of genuinely different photos reached 66%.
 
 use std::path::Path;
 
@@ -59,8 +59,9 @@ pub struct Fingerprint(u64);
 const BITS: u32 = 64;
 
 /// Suggested similarity (in percent) above which two images count as the
-/// same photo. Chosen from measurements: edited copies stayed at 85 or
-/// higher, different photos stayed at 77 or lower.
+/// same photo. Chosen from measurements; re-measured on 2026-12-18 with the
+/// locked dependencies: edited copies stay at 89 or higher, different photos
+/// at 66 or lower.
 pub const DEFAULT_THRESHOLD: u8 = 85;
 
 impl Fingerprint {
