@@ -3,8 +3,14 @@ name = "image-twins"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-# The demo app is its own Cargo package; keep it out of the published crate.
-exclude = ["demo"]
+description = "Find duplicate and near-duplicate images, even resized, recompressed, watermarked, mirrored or rotated. Optional Laravel Rust integration."
+license = "MIT"
+repository = "https://github.com/sonalidudhia/image-twins"
+readme = "README.md"
+keywords = ["image", "duplicate", "perceptual-hash", "dhash", "laravel"]
+categories = ["multimedia::images"]
+# Only needed in the repository, not by people who install the crate.
+exclude = ["demo", "benchmark", "docs", "CLAUDE.md"]
 
 [features]
 # Off by default: the fingerprint core is plain Rust. Turn this on in a
@@ -13,7 +19,7 @@ laravel = ["dep:laravel-rust"]
 
 [dependencies]
 image = "0.25.10"
-image_hasher = "4"
+image_hasher = "4.0.2"
 thiserror = "2"
 laravel-rust = { version = "0.4", default-features = false, features = ["database"], optional = true }
 

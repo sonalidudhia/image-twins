@@ -114,7 +114,9 @@ export default function Index({ photos }: Props) {
 
                     <section>
                         <h2 className="mb-3 text-sm font-medium">
-                            {photos.length === 0 ? 'No photos yet' : `${photos.length} photos`}
+                            {photos.length === 0
+                                ? 'No photos yet'
+                                : `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`}
                         </h2>
                         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                             {photos.map((photo) => (

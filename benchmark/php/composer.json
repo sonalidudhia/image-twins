@@ -1,0 +1,8 @@
+{
+    "description": "PHP side of the image-twins benchmark",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "jenssegers/imagehash": "0.11.0"
+    }
+}

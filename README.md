@@ -3,13 +3,17 @@
 Find duplicate and near-duplicate images, even after they have been resized,
 recompressed, brightened or watermarked.
 
-> Work in progress. Done: fingerprint core, Laravel Rust integration (behind
-> the `laravel` feature), mirrored/rotated detection, and a demo app.
+![Uploading a mirrored, shrunk and watermarked copy of a photo: it is rejected as 95% similar and shown next to the original](docs/demo.gif)
 
-## Try it
+## Install
 
 ```bash
-cargo test
+cargo add image-twins
+```
+
+Or clone the repository and compare two photos of your own:
+
+```bash
 cargo run --release --example compare -- photo-a.jpg photo-b.jpg
 ```
 
@@ -33,7 +37,7 @@ let restored = Fingerprint::from_i64(stored);
 ## In a Laravel Rust app
 
 ```toml
-image-twins = { git = "https://github.com/sonalidudhia/image-twins", features = ["laravel"] }
+image-twins = { version = "0.1", features = ["laravel"] }
 ```
 
 ```rust
@@ -69,7 +73,7 @@ laravel image-twins:index posts image_path --root storage/app/public
 
 `demo/` is a Laravel Rust app with an upload page: upload a photo, then a
 resized, watermarked, mirrored or rotated copy, and the copy is rejected and
-shown next to the photo it matched. See [demo/README.md](demo/README.md).
+shown next to the photo it matched. See [demo/README.md](https://github.com/sonalidudhia/image-twins/tree/main/demo).
 
 ## How it works
 
@@ -109,7 +113,9 @@ change. The `NotDuplicate` rule does this automatically.
 | Rotated or flipped vertically + resized + watermarked + JPEG | 80% (brick wall) |
 | Most similar pair of *different* photos, best of 8 orientations | 69% |
 
-It costs 8 hashes instead of 1: about 11 ms instead of 1 ms for a 640 px photo.
+It costs 8 hashes instead of 1. On top of decoding the file, that is about
+12 ms instead of 1 ms for a 600x400 photo, and about 630 ms instead of 60 ms
+for a 4000x3000 one (Apple M1).
 
 ```rust
 use image_twins::{Orientations, find_similar_any_orientation};
@@ -137,6 +143,21 @@ around memory costs more than the plain scan's tight loop. Checking a million
 fingerprints one by one takes under a millisecond, so `find_similar` stays
 the default and the Laravel integration uses it.
 
+## Compared with PHP
+
+Against [jenssegers/imagehash](https://github.com/jenssegers/imagehash), which
+uses the same algorithm, on the same files (Apple M1, PHP 8.4 with JIT):
+
+| | image-twins | PHP, GD | PHP, Imagick |
+|---|---|---|---|
+| Fingerprint a 600x400 JPEG | 2.3 ms | 3.2 ms | 3.8 ms |
+| Fingerprint a 4000x3000 JPEG | 100 ms | 132 ms | 189 ms |
+| Search 100,000 fingerprints in memory | 0.08 ms | 33 ms | (same) |
+
+Accuracy is close: each library scores higher on some edits, and both get
+every test pair right at 85%. Full results, caveats and how to run it:
+[benchmark/README.md](https://github.com/sonalidudhia/image-twins/blob/main/benchmark/README.md).
+
 ## Known limits
 
 - **Turned and heavily edited textures:** a rotated or vertically flipped
@@ -148,3 +169,8 @@ the default and the Laravel integration uses it.
   wall, for example) a 2% crop can fall below the threshold.
 - It finds *the same photo*, not *similar-looking scenes*. Two different
   photos of the same building are different photos.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The test photos are public domain or CC0, see
+`tests/fixtures/README.md`.

@@ -37,6 +37,12 @@ in the code.
   `/photos` with `NotDuplicate`, side-by-side view of the match. Its
   `tests/photos.rs` holds the end-to-end tests. `demo/` is excluded from the
   published crate. `demo/AGENTS.md` has the app's own conventions.
+- Step 5 in progress: PHP comparison done (`benchmark/README.md`, Rust side
+  `examples/php_comparison.rs`; run PHP with `-n` or Xdebug skews it): hashing
+  1.3-1.9x faster, in-memory search ~400x, accuracy about equal. README GIF in
+  `docs/demo.gif`. Crate metadata + MIT LICENSE ready for crates.io.
+- Known cost: `Orientations::of` takes ~630 ms on a 12 MP photo (it hashes
+  the full-size image 8 times).
 - Checks: `cargo test`, `cargo clippy --all-targets`, and the same two with
   `--features laravel`; in `demo/`: `cargo test`, `cargo clippy --all-targets`,
   `cargo fmt`, `npm run check`, `npm run types:check`.
