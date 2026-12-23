@@ -19,7 +19,7 @@
 
 use std::path::Path;
 
-use image::DynamicImage;
+use image::{DynamicImage, GrayImage, imageops, imageops::FilterType};
 use image_hasher::{HashAlg, HasherConfig};
 
 // ─── Errors ──────────────────────────────────────────────────────────────────
@@ -71,16 +71,22 @@ impl Fingerprint {
 
     /// Fingerprint an image that is already decoded in memory.
     pub fn from_image(image: &DynamicImage) -> Self {
+        Self::from_grid(&shrink(&image.to_luma8(), GRID_WIDTH, GRID_HEIGHT))
+    }
+
+    /// Fingerprint a photo that is already shrunk to the 9x8 grayscale grid.
+    pub(crate) fn from_grid(grid: &DynamicImage) -> Self {
         // Gradient = difference hash (dHash): 64 bits from an 8x8 comparison
         // grid. In our measurements it handled watermarks and brightness
         // changes far better than the DCT-based "pHash", while still keeping
-        // different photos apart.
+        // different photos apart. The library shrinks images itself, but
+        // leaves one that is already 9x8 as it is.
         let hasher = HasherConfig::new()
             .hash_size(8, 8)
             .hash_alg(HashAlg::Gradient)
             .to_hasher();
 
-        let hash = hasher.hash_image(image);
+        let hash = hasher.hash_image(grid);
 
         // The library gives us 8 bytes; pack them into one u64.
         // `try_into` turns a byte slice into a fixed `[u8; 8]` array. It can
@@ -167,6 +173,16 @@ impl std::fmt::Display for Fingerprint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.to_hex())
     }
+}
+
+/// The grid a photo is shrunk to: 9 pixels per row give 8 left/right comparisons.
+pub(crate) const GRID_WIDTH: u32 = 9;
+pub(crate) const GRID_HEIGHT: u32 = 8;
+
+/// Shrink a grayscale photo to a tiny grid. This is the slow part of
+/// fingerprinting, because it reads every pixel of the photo.
+pub(crate) fn shrink(gray: &GrayImage, width: u32, height: u32) -> DynamicImage {
+    imageops::resize(gray, width, height, FilterType::Lanczos3).into()
 }
 
 /// Percent similarity for a number of differing bits.

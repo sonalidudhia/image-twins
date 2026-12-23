@@ -113,9 +113,10 @@ change. The `NotDuplicate` rule does this automatically.
 | Rotated or flipped vertically + resized + watermarked + JPEG | 80% (brick wall) |
 | Most similar pair of *different* photos, best of 8 orientations | 69% |
 
-It costs 8 hashes instead of 1. On top of decoding the file, that is about
-12 ms instead of 1 ms for a 600x400 photo, and about 630 ms instead of 60 ms
-for a 4000x3000 one (Apple M1).
+The photo is shrunk twice instead of once, and the 8 turns are done on the tiny
+shrunk grid. On top of decoding the file, that takes about 2.3 ms instead of
+1.2 ms for a 600x400 photo, and 120 ms instead of 62 ms for a 4000x3000 one
+(Apple M1).
 
 ```rust
 use image_twins::{Orientations, find_similar_any_orientation};

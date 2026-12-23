@@ -209,6 +209,18 @@ fn missing_file_returns_an_error() {
 // the stored side stays one plain fingerprint per image.
 
 #[test]
+fn turning_the_small_grid_equals_turning_the_photo() {
+    // `Orientations::of` shrinks first and turns after, which is much faster.
+    // It must give the same bits as turning the full-size photo.
+    for name in PHOTOS {
+        let photo = photo(name);
+        for (turn, fingerprint) in Orientations::of(&photo).iter() {
+            assert_eq!(fingerprint, fp(&turn.apply(&photo)), "{name} {turn:?}");
+        }
+    }
+}
+
+#[test]
 fn turned_or_mirrored_copies_are_found_and_named() {
     for name in PHOTOS {
         let original = photo(name);

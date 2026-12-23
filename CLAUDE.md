@@ -41,8 +41,9 @@ in the code.
   `examples/php_comparison.rs`; run PHP with `-n` or Xdebug skews it): hashing
   1.3-1.9x faster, in-memory search ~400x, accuracy about equal. README GIF in
   `docs/demo.gif`. Crate metadata + MIT LICENSE ready for crates.io.
-- Known cost: `Orientations::of` takes ~630 ms on a 12 MP photo (it hashes
-  the full-size image 8 times).
+- `Orientations::of` shrinks the photo twice (9x8 and 8x9) and turns the tiny
+  grids instead of the photo: 120 ms instead of 630 ms at 12 MP, with
+  bit-identical results (0 of 3,944 fingerprints changed; guarded by a test).
 - Checks: `cargo test`, `cargo clippy --all-targets`, and the same two with
   `--features laravel`; in `demo/`: `cargo test`, `cargo clippy --all-targets`,
   `cargo fmt`, `npm run check`, `npm run types:check`.

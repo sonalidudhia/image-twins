@@ -8,7 +8,7 @@
 
 use image::DynamicImage;
 
-use crate::Fingerprint;
+use crate::{Fingerprint, GRID_HEIGHT, GRID_WIDTH, shrink};
 
 // Rust topic: enums as a closed list of cases.
 // Like a PHP 8.1 backed enum, but a `match` on it must handle every case: add
@@ -73,6 +73,18 @@ impl Orientation {
         }
     }
 
+    /// Does this turn swap width and height?
+    fn is_quarter_turn(self) -> bool {
+        // Rust topic: `matches!` is a `match` that answers true or false.
+        matches!(
+            self,
+            Orientation::Rotated90
+                | Orientation::Rotated270
+                | Orientation::Rotated90Mirrored
+                | Orientation::Rotated270Mirrored
+        )
+    }
+
     /// A short description for messages, such as "mirrored".
     pub fn describe(self) -> &'static str {
         match self {
@@ -100,12 +112,24 @@ pub struct Orientations {
 }
 
 impl Orientations {
-    /// Fingerprint `image` in every orientation (8 hashes instead of 1).
+    /// Fingerprint `image` in every orientation.
+    ///
+    /// Turning a photo and then shrinking it gives the same tiny grid as
+    /// shrinking it and then turning the grid. So the photo is shrunk only
+    /// twice, and the 8 turns move 72 pixels each instead of millions.
     pub fn of(image: &DynamicImage) -> Self {
+        let gray = image.to_luma8();
+        let wide = shrink(&gray, GRID_WIDTH, GRID_HEIGHT);
+        // A quarter turn swaps width and height, so those start from an 8x9
+        // grid that becomes 9x8 once turned.
+        let tall = shrink(&gray, GRID_HEIGHT, GRID_WIDTH);
+
         // Rust topic: `array::map`. Turns `[Orientation; 8]` into
         // `[(Orientation, Fingerprint); 8]` without allocating a Vec.
-        let variants =
-            Orientation::ALL.map(|turn| (turn, Fingerprint::from_image(&turn.apply(image))));
+        let variants = Orientation::ALL.map(|turn| {
+            let grid = if turn.is_quarter_turn() { &tall } else { &wide };
+            (turn, Fingerprint::from_grid(&turn.apply(grid)))
+        });
         Self { variants }
     }
 
